@@ -1,0 +1,40 @@
+extract_keywords_task:
+  description: >
+    Analyze the user input: "{user_query}".
+    Extract precise search terms, brand, model, and any price/spec preferences.
+    Formulate concise search queries suitable for e-commerce search engines (Amazon, Noon, etc.).
+  expected_output: >
+    A clear summary listing the primary search query (English & Arabic), targeted brands, and any key filter criteria.
+
+search_products_task:
+  description: >
+    Take the primary search query from the previous task and use the 'Search E-Commerce Stores' tool.
+    Find top relevant product page URLs on stores like Amazon, Noon, Jumia, etc.
+    Select 2 to 4 of the best matching product URLs.
+  expected_output: >
+    A list of top matching product URLs along with store names and search snippets.
+
+scrape_product_details_task:
+  description: >
+    For each selected product URL from the previous step, use the 'Fetch and Convert HTML to Text' tool.
+    Extract the following details for each product:
+    - Product Title
+    - Store Name (Amazon, Noon, Jumia, etc.)
+    - Price and Currency (e.g. EGP, SAR, USD)
+    - Key Specifications & Features
+    - Stock Status / Availability
+    - Rating (if available)
+    - Direct Product Link
+  expected_output: >
+    Detailed product specs and metadata extracted for each product link.
+
+generate_web_report_task:
+  description: >
+    Synthesize all extracted product details into a single standalone HTML web page.
+    Requirements for the HTML report:
+    1. Modern design with custom CSS (gradient headers, sleek product cards, responsive grid).
+    2. Comparison table comparing Price, Store, and Key Specs side-by-side.
+    3. Actionable 'Buy / View Product' buttons linking directly to the product URLs.
+    4. Save or output the complete HTML document into 'output/report.html'.
+  expected_output: >
+    A fully formatted, self-contained HTML file content containing all product details and custom CSS design.
