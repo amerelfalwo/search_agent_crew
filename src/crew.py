@@ -24,10 +24,10 @@ class ProductSearchCrew:
         model_name = os.getenv("GROQ_MODEL", "groq/llama-3.3-70b-versatile")
 
         if groq_key:
+            os.environ["GROQ_API_KEY"] = groq_key
             self.llm = LLM(model=model_name, api_key=groq_key)
         else:
-            # Default fallback string for CrewAI / LiteLLM
-            self.llm = model_name
+            self.llm = LLM(model=model_name)
 
     def keyword_extractor_agent(self) -> Agent:
         return Agent(
