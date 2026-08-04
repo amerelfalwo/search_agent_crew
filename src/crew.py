@@ -3,11 +3,22 @@ import yaml
 from pathlib import Path
 from crewai import Agent, Crew, Process, Task, LLM
 from dotenv import load_dotenv
+import litellm
 from src.tools import search_ecommerce_tool, fetch_and_convert_html_tool
 
 load_dotenv()
 
-import litellm
+# Patch litellm.completion to remove 'cache_breakpoint' which Groq API rejects
+_original_litellm_completion = litellm.completion
+
+def _patched_completion(*args, **kwargs):
+    if "messages" in kwargs and isinstance(kwargs["messages"], list):
+        for msg in kwargs["messages"]:
+            if isinstance(msg, dict):
+                msg.pop("cache_breakpoint", None)
+    return _original_litellm_completion(*args, **kwargs)
+
+litellm.completion = _patched_completion
 litellm.drop_params = True
 
 class ProductSearchCrew:
