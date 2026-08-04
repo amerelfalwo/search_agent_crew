@@ -7,6 +7,9 @@ from src.tools import search_ecommerce_tool, fetch_and_convert_html_tool
 
 load_dotenv()
 
+import litellm
+litellm.drop_params = True
+
 class ProductSearchCrew:
     """Product Search & Web Report Crew with 4 Agents using Groq LLM"""
 
@@ -25,9 +28,9 @@ class ProductSearchCrew:
 
         if groq_key:
             os.environ["GROQ_API_KEY"] = groq_key
-            self.llm = LLM(model=model_name, api_key=groq_key)
+            self.llm = LLM(model=model_name, api_key=groq_key, drop_params=True)
         else:
-            self.llm = LLM(model=model_name)
+            self.llm = LLM(model=model_name, drop_params=True)
 
     def keyword_extractor_agent(self) -> Agent:
         return Agent(
