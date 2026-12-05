@@ -26,9 +26,10 @@ cp .env.example .env
 ### 2) تشغيل الباك إند (FastAPI)
 
 ```bash
-uv sync
-uv pip install -r api/requirements.txt
-uv run uvicorn api.app:app --reload --port 8000
+uv sync --frozen
+uv pip freeze > /tmp/uv-constraints.txt
+uv pip install --constraint /tmp/uv-constraints.txt -r api/requirements.txt
+uv run --no-sync python -m uvicorn api.app:app --reload --port 8000
 ```
 
 - توثيق الـ API التفاعلي: http://localhost:8000/docs

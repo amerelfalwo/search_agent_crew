@@ -16,7 +16,9 @@ from api.schemas import (
     ApiErrorResponse,
     PipelineStageKey,
     RunDetailResponse,
+    RunStatus,
     SearchResults,
+    StageStatus,
     StoreId,
     StoreProgress,
     SuggestedKeywords,
@@ -97,12 +99,13 @@ def _set_stage(
     message: Optional[str] = None,
 ) -> None:
     now = utc_now_iso()
+    stage_status = StageStatus(status)
     for stage in run.stages:
         if stage.key == key:
-            stage.status = status  # type: ignore[assignment]
-            if status == "running" and not stage.started_at:
+            stage.status = stage_status
+            if stage_status == StageStatus.running and not stage.started_at:
                 stage.started_at = now
-            if status in ("completed", "failed"):
+            if stage_status in (StageStatus.completed, StageStatus.failed):
                 stage.completed_at = now
             if message is not None:
                 stage.message = message
@@ -115,6 +118,9 @@ def run_real_crew_pipeline(run_id: str, query: str, store: RunStore) -> None:
     Redirects each task's output_file into the isolated per-run directory and attaches
     completion callbacks to stream real-time progress across all 4 stages.
     """
+    from dotenv import load_dotenv
+
+    load_dotenv(override=True)
     if not os.getenv("GROQ_API_KEY"):
         raise RuntimeError(
             "مفتاح GROQ_API_KEY غير مضبوط في البيئة (.env). أضف المفتاح ثم أعد التشغيل."
@@ -133,7 +139,7 @@ def run_real_crew_pipeline(run_id: str, query: str, store: RunStore) -> None:
     report_file = store.get_report_path(run_id)
 
     def mark_running(run: RunDetailResponse) -> None:
-        run.status = "running"
+        run.status = RunStatus.running
         _set_stage(
             run,
             "extract_keywords",
@@ -328,7 +334,7 @@ def run_real_crew_pipeline(run_id: str, query: str, store: RunStore) -> None:
         report_file.write_text(cleaned, encoding="utf-8")
 
     def finalize(run: RunDetailResponse) -> None:
-        run.status = "completed"
+        run.status = RunStatus.completed
         run.completed_at = utc_now_iso()
         run.report_available = final_report_ready
         if run.extracted is None:
@@ -337,8 +343,8 @@ def run_real_crew_pipeline(run_id: str, query: str, store: RunStore) -> None:
                 products=[], failed_stores=[]
             )
         for st in run.stages:
-            if st.status != "completed":
-                st.status = "completed"
+            if st.status != StageStatus.completed:
+                st.status = StageStatus.completed
                 st.completed_at = st.completed_at or utc_now_iso()
 
     store.update_run(run_id, finalize, event_name="completed")
@@ -414,11 +420,11 @@ class SerializedRunWorker:
                 )
 
                 def mark_failed(run: RunDetailResponse) -> None:
-                    run.status = "failed"
+                    run.status = RunStatus.failed
                     run.completed_at = utc_now_iso()
                     for st in run.stages:
-                        if st.status == "running":
-                            st.status = "failed"
+                        if st.status == StageStatus.running:
+                            st.status = StageStatus.failed
                             st.completed_at = utc_now_iso()
                             st.message = "توقّفت هذه المرحلة بسبب خطأ في التنفيذ."
                     run.error = ApiErrorResponse(
