@@ -39,9 +39,16 @@ def main():
         search_crew = ProductSearchCrew()
         result = search_crew.crew().kickoff(inputs=inputs)
 
+        # Post-process report.html to ensure raw clean HTML output
+        report_path = output_dir / "report.html"
+        if report_path.exists():
+            content = report_path.read_text(encoding="utf-8")
+            clean_content = content.replace("```html", "").replace("```", "").strip()
+            report_path.write_text(clean_content, encoding="utf-8")
+
         print("\n==================================================================")
         print("🎉 Crew Execution Completed Successfully!")
-        print("🌐 HTML Web Report Generated at: output/report.html")
+        print(f"🌐 HTML Web Report Generated at: {report_path.absolute()}")
         print("==================================================================")
 
         return result

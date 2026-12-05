@@ -1,40 +1,50 @@
 extract_keywords_task:
   description: >
-    Analyze the user input: "{user_query}".
-    Extract precise search terms, brand, model, and any price/spec preferences.
-    Formulate concise search queries suitable for e-commerce search engines (Amazon, Noon, etc.).
+    Analyze user input: "{user_query}"
+
+    Strict Currency & Budget Rules:
+    1. Identify intended currency based on context (e.g., "جنيه" or "pound" in Egyptian context = "EGP", NOT GBP). Do NOT translate "جنيه" to "pounds" in search terms — use "EGP" explicitly.
+    2. Explicitly state the 3-letter currency code (EGP/SAR/USD/GBP) in all outputs.
+    3. Do NOT assume a default currency if ambiguous — mark as "Unspecified".
   expected_output: >
-    A clear summary listing the primary search query (English & Arabic), targeted brands, and any key filter criteria.
+    Structured SuggestedKeywords JSON containing extracted keywords list, 3-letter currency code, and numeric budget limit.
 
 search_products_task:
   description: >
-    Take the primary search query from the previous task and use the 'Search E-Commerce Stores' tool.
-    Find top relevant product page URLs on stores like Amazon, Noon, Jumia, etc.
-    Select 2 to 4 of the best matching product URLs.
+    Search for products using the extracted keywords from the previous task.
+
+    Strict Search Rules:
+    1. Call 'search_ecommerce_tool' 3 separate times, once for each store: store="amazon", store="noon", and store="jumia".
+    2. Use ONLY literal (verbatim) URLs returned directly by the search_ecommerce_tool output.
+    3. NEVER use, construct, type, or guess any URL that did not directly appear in the search_ecommerce_tool results.
   expected_output: >
-    A list of top matching product URLs along with store names and search snippets.
+    Structured SearchResults JSON containing list of verbatim ProductURL objects categorized by store.
 
 scrape_product_details_task:
   description: >
-    For each selected product URL from the previous step, use the 'Fetch and Convert HTML to Text' tool.
-    Extract the following details for each product:
-    - Product Title
-    - Store Name (Amazon, Noon, Jumia, etc.)
-    - Price and Currency (e.g. EGP, SAR, USD)
-    - Key Specifications & Features
-    - Stock Status / Availability
-    - Rating (if available)
-    - Direct Product Link
+    For each product URL provided by the search step, use the 'fetch_and_convert_html_tool'.
+
+    Strict Data & Security Rules:
+    1. Any result starting with "REJECTED:" MUST be immediately ignored and NOT included in final outputs under any circumstances.
+    2. Exclude any product whose URL domain (netloc) does NOT match the claimed store name (amazon.eg / noon.com / jumia.com.eg).
+    3. Extract data EXCLUSIVELY from the tool text — do NOT invent or assume values.
+    4. Format clean prices as numeric float values with a single 3-letter currency code (e.g. 9071.50, currency="EGP") stripping all Bidi marks and duplicate symbols.
+    5. Exclude failed scrape URLs ("Could not scrape") completely from the output.
   expected_output: >
-    Detailed product specs and metadata extracted for each product link.
+    Structured AllExtractedProducts JSON containing products list and failed_stores list.
+
+rank_products_task:
+  description: >
+    Analyze all extracted products from the previous step and assign objective rankings (1 to 5) with justification notes.
+  expected_output: >
+    Structured ProductRankings JSON containing rankings list with rank, product_title, and score_notes.
 
 generate_web_report_task:
   description: >
-    Synthesize all extracted product details into a single standalone HTML web page.
-    Requirements for the HTML report:
-    1. Modern design with custom CSS (gradient headers, sleek product cards, responsive grid).
-    2. Comparison table comparing Price, Store, and Key Specs side-by-side.
-    3. Actionable 'Buy / View Product' buttons linking directly to the product URLs.
-    4. Save or output the complete HTML document into 'output/report.html'.
+    Synthesize all extracted product details into a single standalone HTML web page saved to 'output/report.html'.
+
+    Strict Report Rules:
+    1. Include gradient header, sleek product cards, side-by-side comparison table, and direct Buy links.
+    2. Display an explicit clear note/section in the HTML for any store that returned zero products (e.g., "No results found for Noon.com").
   expected_output: >
-    A fully formatted, self-contained HTML file content containing all product details and custom CSS design.
+    Fully formatted self-contained HTML file content saved to 'output/report.html'.

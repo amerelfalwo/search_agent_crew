@@ -1,5 +1,37 @@
+# Environment & Secrets
 .env
+.env.*
+!.env.example
+
+# Python Virtual Environments & Bytecode
 .venv/
+venv/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Runtime Outputs & Persistent Local Run Data
 output/
+data/
+*.log
+
+# Frontend (React + Vite)
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# OS & Editor Files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
