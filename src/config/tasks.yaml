@@ -6,6 +6,7 @@ extract_keywords_task:
     1. Identify intended currency based on context (e.g., "جنيه" or "pound" in Egyptian context = "EGP", NOT GBP). Do NOT translate "جنيه" to "pounds" in search terms — use "EGP" explicitly.
     2. Explicitly state the 3-letter currency code (EGP/SAR/USD/GBP) in all outputs.
     3. Do NOT assume a default currency if ambiguous — mark as "Unspecified".
+    4. Extract concise English e-commerce search keywords (e.g., "gaming monitor 27 inch 144Hz", "Samsung smartphone", "laptop") so Egyptian store search engines (Amazon.eg, Noon, Jumia) return accurate product pages.
   expected_output: >
     Structured SuggestedKeywords JSON containing extracted keywords list, 3-letter currency code, and numeric budget limit.
 
@@ -22,7 +23,7 @@ search_products_task:
 
 scrape_product_details_task:
   description: >
-    For each product URL provided by the search step, use the 'fetch_and_convert_html_tool'.
+    Select at most the top 2 most relevant product URLs per store (maximum 6 URLs total) from the search step and call 'fetch_and_convert_html_tool' (calling multiple tools in parallel when possible) to extract product details fast.
 
     Strict Data & Security Rules:
     1. Any result starting with "REJECTED:" MUST be immediately ignored and NOT included in final outputs under any circumstances.

@@ -16,9 +16,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.openapi.utils import get_openapi
 from fastapi.responses import HTMLResponse, JSONResponse, StreamingResponse
 
+from api.chat import run_chat_clarification
 from api.runner import RunExecutor, SerializedRunWorker, run_real_crew_pipeline
 from api.schemas import (
     ApiErrorResponse,
+    ChatClarifyRequest,
+    ChatClarifyResponse,
     CreateRunRequest,
     RunCreatedResponse,
     RunDetailResponse,
@@ -85,7 +88,7 @@ def create_app(
         CORSMiddleware,
         allow_origins=allow_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "Accept"],
     )
 
@@ -106,6 +109,24 @@ def create_app(
             "status": "ok",
             "groq_configured": bool(os.getenv("GROQ_API_KEY")),
         }
+
+    @app.post(
+        "/api/v1/chat/clarify",
+        response_model=ChatClarifyResponse,
+        operation_id="clarifySearchChat",
+        responses={422: {"model": ApiErrorResponse}, 502: {"model": ApiErrorResponse}},
+    )
+    async def clarify_search_chat(
+        payload: ChatClarifyRequest,
+    ) -> ChatClarifyResponse | JSONResponse:
+        try:
+            return await asyncio.to_thread(run_chat_clarification, payload.messages)
+        except Exception as exc:
+            return _error_response(
+                status_code=502,
+                code="CHAT_CLARIFY_FAILED",
+                message=str(exc) or "تعذّر التواصل مع مساعد تحديد البحث. يرجى المحاولة مجددًا.",
+            )
 
     @app.post(
         "/api/v1/runs",
@@ -138,6 +159,30 @@ def create_app(
         limit: int = Query(default=20, ge=1, le=100),
     ) -> RunListResponse:
         return RunListResponse(runs=store.list_runs(limit=limit))
+
+    @app.delete(
+        "/api/v1/runs",
+        operation_id="clearSearchRuns",
+    )
+    async def clear_search_runs() -> dict[str, int]:
+        deleted = store.clear_runs()
+        return {"deleted": deleted}
+
+    @app.delete(
+        "/api/v1/runs/{run_id}",
+        response_model=None,
+        operation_id="deleteSearchRun",
+        responses={404: {"model": ApiErrorResponse}},
+    )
+    async def delete_search_run(run_id: str) -> dict[str, bool] | JSONResponse:
+        removed = store.delete_run(run_id)
+        if not removed:
+            return _error_response(
+                status_code=404,
+                code="RUN_NOT_FOUND",
+                message="لم يتم العثور على عملية البحث المطلوبة.",
+            )
+        return {"deleted": True}
 
     @app.get(
         "/api/v1/runs/{run_id}",

@@ -1,5 +1,7 @@
 import type {
   ApiErrorResponse,
+  ChatClarifyResponse,
+  ChatMessage,
   RunCreatedResponse,
   RunDetailResponse,
   RunListResponse,
@@ -55,6 +57,15 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   return (await res.json()) as T;
 }
 
+export function clarifySearchChat(
+  messages: ChatMessage[],
+): Promise<ChatClarifyResponse> {
+  return requestJson<ChatClarifyResponse>("/api/v1/chat/clarify", {
+    method: "POST",
+    body: JSON.stringify({ messages }),
+  });
+}
+
 export function createRun(query: string): Promise<RunCreatedResponse> {
   return requestJson<RunCreatedResponse>("/api/v1/runs", {
     method: "POST",
@@ -69,6 +80,19 @@ export function listRuns(limit = 30): Promise<RunListResponse> {
 export function getRun(runId: string): Promise<RunDetailResponse> {
   return requestJson<RunDetailResponse>(
     `/api/v1/runs/${encodeURIComponent(runId)}`,
+  );
+}
+
+export function clearRuns(): Promise<{ deleted: number }> {
+  return requestJson<{ deleted: number }>("/api/v1/runs", {
+    method: "DELETE",
+  });
+}
+
+export function deleteRun(runId: string): Promise<{ deleted: boolean }> {
+  return requestJson<{ deleted: boolean }>(
+    `/api/v1/runs/${encodeURIComponent(runId)}`,
+    { method: "DELETE" },
   );
 }
 

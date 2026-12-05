@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import shutil
 import threading
 import uuid
 from datetime import datetime, timezone
@@ -214,4 +215,31 @@ class RunStore:
                 listeners.discard((loop, queue))
                 if not listeners:
                     self._subscribers.pop(run_id, None)
+
+    def delete_run(self, run_id: str) -> bool:
+        with self._lock:
+            run = self._runs.get(run_id)
+            if not run:
+                return False
+            self._runs.pop(run_id, None)
+            self._subscribers.pop(run_id, None)
+            run_dir = self._run_dir(run_id)
+            if run_dir.exists():
+                shutil.rmtree(run_dir, ignore_errors=True)
+            return True
+
+    def clear_runs(self) -> int:
+        with self._lock:
+            removable = [
+                rid
+                for rid, r in self._runs.items()
+                if r.status not in ("queued", "running")
+            ]
+            for rid in removable:
+                self._runs.pop(rid, None)
+                self._subscribers.pop(rid, None)
+                run_dir = self._run_dir(rid)
+                if run_dir.exists():
+                    shutil.rmtree(run_dir, ignore_errors=True)
+            return len(removable)
 

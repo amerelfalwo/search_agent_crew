@@ -1,4 +1,6 @@
 import os
+import re
+import time
 import yaml
 from pathlib import Path
 from crewai import Agent, Crew, Process, Task, LLM
@@ -22,7 +24,40 @@ def _patched_completion(*args, **kwargs):
         for msg in kwargs["messages"]:
             if isinstance(msg, dict):
                 msg.pop("cache_breakpoint", None)
-    return _original_litellm_completion(*args, **kwargs)
+
+    groq_k1 = (os.getenv("GROQ_API_KEY") or "").strip()
+    groq_k2 = (os.getenv("GROQ_API_KEY2") or "").strip()
+
+    # Resilient retry loop: handles Groq tool_use_failed and 429 rate limits (with key rotation)
+    for attempt in range(4):
+        try:
+            return _original_litellm_completion(*args, **kwargs)
+        except Exception as exc:
+            err_text = str(exc)
+            if "tool_use_failed" in err_text and attempt < 3:
+                continue
+
+            is_rate_limit = (
+                "rate_limit_exceeded" in err_text
+                or "RateLimitError" in type(exc).__name__
+                or "429" in err_text
+            )
+            if is_rate_limit and attempt < 3:
+                # 1. Immediately rotate to the alternate Groq key if available
+                cur_key = (kwargs.get("api_key") or "").strip()
+                if groq_k1 and groq_k2 and str(kwargs.get("model", "")).startswith("groq/"):
+                    alt_key = groq_k2 if cur_key == groq_k1 else groq_k1
+                    if alt_key and alt_key != cur_key and attempt == 0:
+                        kwargs["api_key"] = alt_key
+                        continue
+
+                # 2. Otherwise respect Groq's retry-after hint (capped at 35s) and retry
+                wait_match = re.search(r"try again in\s+(\d+(?:\.\d+)?)s", err_text)
+                wait_secs = min(35.0, float(wait_match.group(1)) + 1.0) if wait_match else 12.0
+                time.sleep(wait_secs)
+                continue
+
+            raise
 
 litellm.completion = _patched_completion
 litellm.drop_params = True
@@ -42,20 +77,56 @@ class ProductSearchCrew:
         with open(config_dir / "tasks.yaml", "r", encoding="utf-8") as f:
             self.tasks_config = yaml.safe_load(f)
 
-        # Configure Groq LLM
-        groq_key = os.getenv("GROQ_API_KEY")
-        model_name = os.getenv("GROQ_MODEL", "groq/llama-3.1-8b-instant")
+        # Configure per-stage models & API keys to balance Groq + Gemini free quotas
+        load_dotenv(override=True)
+        default_model = os.getenv("GROQ_MODEL", "groq/openai/gpt-oss-20b")
 
-        if groq_key:
-            os.environ["GROQ_API_KEY"] = groq_key
-            self.llm = LLM(model=model_name, api_key=groq_key, drop_params=True)
-        else:
-            self.llm = LLM(model=model_name, drop_params=True)
+        self.llm = self._build_llm(default_model, "GROQ_API_KEY")
+        self.keywords_llm = self._build_llm(
+            os.getenv("KEYWORDS_MODEL")
+            or os.getenv("GROQ_MODEL_KEYWORDS", "groq/qwen/qwen3.8-27b"),
+            os.getenv("KEYWORDS_API_KEY_ENV", "GROQ_API_KEY2"),
+        )
+        self.search_llm = self._build_llm(
+            os.getenv("SEARCH_MODEL")
+            or os.getenv("GROQ_MODEL_SEARCH", "groq/qwen/qwen3.8-27b"),
+            os.getenv("SEARCH_API_KEY_ENV", "GROQ_API_KEY"),
+        )
+        self.extract_llm = self._build_llm(
+            os.getenv("EXTRACT_MODEL")
+            or os.getenv("GROQ_MODEL_EXTRACT", "gemini/gemini-2.5-flash"),
+            os.getenv("EXTRACT_API_KEY_ENV", "GEMINI_API_KEY"),
+        )
+        self.report_llm = self._build_llm(
+            os.getenv("REPORT_MODEL")
+            or os.getenv("GROQ_MODEL_REPORT", "groq/allam-2-7b"),
+            os.getenv("REPORT_API_KEY_ENV", "GROQ_API_KEY2"),
+        )
+
+    def _resolve_api_key(self, model_name: str, preferred_env: str) -> str | None:
+        key = (os.getenv(preferred_env) or "").strip()
+        if key:
+            return key
+        # Provider-aware fallback if preferred secondary key is not set
+        if model_name.startswith("gemini/"):
+            return (os.getenv("GEMINI_API_KEY") or "").strip() or None
+        return (
+            (os.getenv("GROQ_API_KEY") or "").strip()
+            or (os.getenv("GROQ_API_KEY2") or "").strip()
+            or None
+        )
+
+    def _build_llm(self, model_name: str, preferred_key_env: str) -> LLM:
+        api_key = self._resolve_api_key(model_name, preferred_key_env)
+        kwargs: dict = {"model": model_name, "drop_params": True, "is_litellm": True}
+        if api_key:
+            kwargs["api_key"] = api_key
+        return LLM(**kwargs)
 
     def keyword_extractor_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['keyword_extractor'],
-            llm=self.llm,
+            llm=self.keywords_llm,
             verbose=True
         )
 
@@ -63,7 +134,7 @@ class ProductSearchCrew:
         return Agent(
             config=self.agents_config['commerce_searcher'],
             tools=[search_ecommerce_tool],
-            llm=self.llm,
+            llm=self.search_llm,
             verbose=True
         )
 
@@ -71,7 +142,8 @@ class ProductSearchCrew:
         return Agent(
             config=self.agents_config['content_extractor'],
             tools=[fetch_and_convert_html_tool],
-            llm=self.llm,
+            llm=self.extract_llm,
+            max_iter=6,
             verbose=True
         )
 
@@ -86,7 +158,7 @@ class ProductSearchCrew:
     def web_report_generator_agent(self) -> Agent:
         return Agent(
             config=self.agents_config['web_report_generator'],
-            llm=self.llm,
+            llm=self.report_llm,
             verbose=True
         )
 
@@ -149,6 +221,6 @@ class ProductSearchCrew:
             agents=agents_list,
             tasks=tasks_list,
             process=Process.sequential,
-            max_rpm=5,
+            max_rpm=25,
             verbose=True
         )

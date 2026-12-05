@@ -106,3 +106,16 @@ export interface RunProgressEvent {
   run: RunDetailResponse;
 }
 
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface ChatClarifyResponse {
+  reply: string;
+  ready_to_search: boolean;
+  refined_query?: string | null;
+  suggested_chips: string[];
+  collected_details: Record<string, string>;
+}
+

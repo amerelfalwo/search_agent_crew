@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 from pydantic import BaseModel, Field
 
 from src.models import (
@@ -133,9 +133,29 @@ class RunProgressEvent(BaseModel):
     run: RunDetailResponse
 
 
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=2000)
+
+
+class ChatClarifyRequest(BaseModel):
+    messages: list[ChatMessage] = Field(..., min_length=1, max_length=30)
+
+
+class ChatClarifyResponse(BaseModel):
+    reply: str
+    ready_to_search: bool
+    refined_query: Optional[str] = None
+    suggested_chips: list[str]
+    collected_details: dict[str, str]
+
+
 __all__ = [
     "AllExtractedProducts",
     "ApiErrorResponse",
+    "ChatClarifyRequest",
+    "ChatClarifyResponse",
+    "ChatMessage",
     "CreateRunRequest",
     "ExtractedProduct",
     "PipelineStageKey",

@@ -2,7 +2,10 @@ import re
 import requests
 from urllib.parse import urlparse
 from bs4 import BeautifulSoup
-from duckduckgo_search import DDGS
+try:
+    from ddgs import DDGS
+except ImportError:
+    from duckduckgo_search import DDGS
 from crewai.tools import BaseTool
 from pydantic import BaseModel, Field, ConfigDict
 from typing import Literal
@@ -82,40 +85,71 @@ class SearchEcommerceTool(BaseTool):
                 store = str(kwargs["store"])
             store_str = store.strip().lower()
 
-            # Store site filters
+            # Store site filters (prefer Egypt storefronts)
             site_filters = {
                 "amazon": "site:amazon.eg",
-                "noon": "site:noon.com",
-                "jumia": "site:jumia.com.eg"
+                "noon": "site:noon.com/egypt-en",
+                "jumia": "site:jumia.com.eg",
             }
-            site_filter = site_filters.get(store_str, f"site:{store_str}")
-            
-            ddgs = DDGS()
-            search_query = f"{query_str} {site_filter}"
-            results = list(ddgs.text(search_query, max_results=6))
-
-            if not results:
-                # Retry fallback search with store name string
-                results = list(ddgs.text(f"{query_str} {store_str} buy online", max_results=6))
-
-            # Programmatically filter results by domain netloc
-            approved_results = []
             target_domain_map = {
                 "amazon": "amazon.eg",
                 "noon": "noon.com",
-                "jumia": "jumia.com.eg"
+                "jumia": "jumia.com.eg",
             }
+            site_filter = site_filters.get(store_str, f"site:{store_str}")
             required_domain = target_domain_map.get(store_str, store_str)
 
-            for r in results:
-                href = r.get('href', '')
-                netloc = urlparse(href).netloc.lower()
-                # Verify netloc contains required store domain
-                if required_domain in netloc or (store_str == "amazon" and "amazon" in netloc) or (store_str == "jumia" and "jumia" in netloc):
-                    approved_results.append(r)
+            # Try multiple query/backend combinations; ddgs raises on empty results
+            attempts = [
+                (f"{query_str} {site_filter}", "bing"),
+                (f"{query_str} {site_filter}", "yahoo"),
+                (f"{query_str} {required_domain} egypt", "bing"),
+                (f"{query_str} {required_domain} egypt", "yahoo"),
+                (f"{query_str} site:{required_domain}", "bing"),
+            ]
+
+            approved_results = []
+            seen_urls: set[str] = set()
+
+            for search_query, backend in attempts:
+                try:
+                    raw_results = list(
+                        DDGS().text(search_query, max_results=6, backend=backend)
+                    )
+                except Exception:
+                    continue
+
+                for r in raw_results:
+                    href = (r.get("href") or "").strip()
+                    if not href or href in seen_urls:
+                        continue
+                    netloc = urlparse(href).netloc.lower()
+                    if "bing.com" in netloc:
+                        continue
+                    if (
+                        required_domain in netloc
+                        or (store_str == "amazon" and "amazon" in netloc)
+                        or (store_str == "jumia" and "jumia" in netloc)
+                    ):
+                        seen_urls.add(href)
+                        approved_results.append(r)
+
+                if len(approved_results) >= 3:
+                    break
 
             if not approved_results:
                 return f"No e-commerce results found for {store_str}."
+
+            # Prefer direct product pages (/dp/, /p/, .html) over generic category listings
+            def _product_priority(item: dict) -> int:
+                u = (item.get("href") or "").lower()
+                if "/dp/" in u or "/p/" in u or u.endswith(".html"):
+                    return 0
+                return 1
+
+            approved_results.sort(key=_product_priority)
+            # Keep top 3 verified results per store for fast scraping & low token usage
+            approved_results = approved_results[:3]
 
             # Register approved URLs in the global URLRegistry
             approved_urls = [r.get('href') for r in approved_results if r.get('href')]
@@ -123,10 +157,10 @@ class SearchEcommerceTool(BaseTool):
 
             formatted_results = []
             for index, r in enumerate(approved_results, 1):
-                snippet = clean_scraped_text(r.get('body', 'N/A')[:180])
+                snippet = clean_scraped_text(r.get('body', 'N/A')[:100])
                 formatted_results.append(
                     f"Result #{index} [{store_str.upper()}]:\n"
-                    f"Title: {r.get('title', 'N/A')}\n"
+                    f"Title: {r.get('title', 'N/A')[:90]}\n"
                     f"URL: {r.get('href', 'N/A')}\n"
                     f"Snippet: {snippet}...\n"
                 )
@@ -167,7 +201,7 @@ class FetchHtmlTool(BaseTool):
                 ),
                 "Accept-Language": "ar-EG,ar;q=0.9,en-US;q=0.8,en;q=0.7",
             }
-            response = requests.get(clean_url, headers=headers, timeout=8)
+            response = requests.get(clean_url, headers=headers, timeout=4)
             response.raise_for_status()
 
             soup = BeautifulSoup(response.text, "lxml")
